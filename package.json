@@ -1,0 +1,50 @@
+{
+  "dependencies": {
+    "@deepseek-ai/schemastery": "^3.18.1"
+  },
+  "description": "DSH plugin that keeps Ethereum addresses EIP-55 checksummed in Solidity writes and breaks the leading-sleep habit in bash commands.",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "engines": {
+    "dsh": ">=0.3.0-rc.1 <0.4.0",
+    "node": ">=24.9.0"
+  },
+  "exports": {
+    ".": "./src/index.js",
+    "./eip55": "./src/eip55.js",
+    "./package.json": "./package.json",
+    "./sleep": "./src/sleep.js"
+  },
+  "files": [
+    "src",
+    "cordis.patch.yml",
+    "README.md",
+    "README.id.md",
+    "LICENSE",
+    "eval"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "eip-55",
+    "solidity",
+    "guard"
+  ],
+  "license": "MIT",
+  "main": "src/index.js",
+  "name": "dsh-tool-guards",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "*",
+    "@deepseek-ai/dsh-llm": "*"
+  },
+  "scripts": {
+    "test": "node --test test/*.spec.mjs"
+  },
+  "type": "module",
+  "version": "0.1.0",
+  "icon": "./icon.svg"
+}

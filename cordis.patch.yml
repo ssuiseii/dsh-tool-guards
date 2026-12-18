@@ -1,0 +1,22 @@
+# dsh-tool-guards bundle patch: mount with the default config.
+#
+# Override in the profile as needed, e.g.:
+#
+#   - set:
+#       - id: tool-guards
+#         config:
+#           eip55:
+#             mode: repair        # repair | deny | off
+#             notify: true        # false makes repair silent (A/B checks)
+#             extensions: ['.sol']
+#             bashHeuristic: true
+#           sleep:
+#             mode: strip         # strip | deny | off
+#             maxStripSeconds: 30
+#             denyFromCount: 3
+#             convertToJobWait: true
+#             guidance: true
+
+- insert:
+    - id: tool-guards
+      name: 'dsh-tool-guards'
