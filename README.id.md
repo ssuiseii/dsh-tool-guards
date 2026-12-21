@@ -46,7 +46,7 @@ Default langsung bisa dipakai. Ubah lewat patch profile:
 ## Catatan perilaku
 
 - Repair hanya mengubah casing; nilai address tidak pernah berubah. Deteksi address dibatasi supaya hash 32-byte tidak pernah terpotong menjadi address palsu.
-- Penulisan repair lewat fs service dengan version guard dan mencatat versi file baru sebagai observasi execution pemanggil, supaya edit berikutnya tidak kena error stale-version.
+- Penulisan repair lewat fs service dengan version guard, di bawah sandbox policy yang sama dengan yang dipakai mutasi tool pemanggil (mode sesi yang berlaku, termasuk Full Access, plus eskalasi yang sudah disetujui), dan mencatat versi file baru sebagai observasi execution pemanggil, supaya edit berikutnya tidak kena error stale-version.
 - Bila write berjalan di execution host non-lokal, plugin tidak bisa menulis ulang file host itu; koreksinya dilaporkan untuk edit lanjutan.
 - `sleep N || cmd` ditolak, tidak pernah dihapus sleep-nya: sisanya hanya berjalan bila sleep gagal, jadi menghapusnya mengubah semantik. Command yang isinya hanya sleep berjalan sebagai no-op.
 - Command yang gagal setelah sleep dihapus tidak pernah di-retry otomatis (command non-idempotent tidak boleh berjalan dua kali); pengingat menyuruh model menjalankan ulang dengan tunggu eksplisit bila memang perlu.
@@ -55,7 +55,7 @@ Default langsung bisa dipakai. Ubah lewat patch profile:
 ## Verifikasi
 
 - `node --test test/*.spec.mjs` — unit test: vektor Keccak-256, vektor spesifikasi EIP-55 (dicek silang dengan viem), batas deteksi address, parsing dan klasifikasi sleep, parser log eval.
-- Integration test berjalan melawan komposisi DSH 0.3.0-rc.2 sungguhan (agent loop, fs, bash, dan jobs tools asli dengan model terskrip): repair + notify, repair diam-diam, divergensi edit-from-memory notified vs silent, mode deny, strip + eskalasi, penolakan `||` dan sleep besar, konversi job-wait, pengecualian loop polling, dan test komposisi Loader yang membuktikan config profile menggerakkan perilaku.
+- Integration test berjalan melawan komposisi DSH 0.3.0-rc.2 sungguhan (agent loop, fs, bash, dan jobs tools asli dengan model terskrip): repair + notify, repair diam-diam, divergensi edit-from-memory notified vs silent, mode deny, repair di bawah fs sandbox (sesi Full Access dan workspace-write berakar di direktori sesi), strip + eskalasi, penolakan `||` dan sleep besar, konversi job-wait, pengecualian loop polling, dan test komposisi Loader yang membuktikan config profile menggerakkan perilaku.
 - Pilot recurrence dengan model imitasi tersimulasi (enam step bash berurutan): guard off 6/6 berawalan sleep; strip 1/6 tanpa step terbuang; deny 1/7 dengan satu step terbuang. Simulasinya memakai policy imitasi eksplisit; ukur route aslimu dengan live eval:
 
 ```bash

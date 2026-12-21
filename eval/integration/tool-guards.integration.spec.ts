@@ -19,6 +19,8 @@ import { LocalBashExecutor } from '@deepseek-ai/dsh-bash-local'
 import LocalSubprocessRuntime from '@deepseek-ai/dsh-subprocess-local'
 import * as ToolBash from '@deepseek-ai/dsh-tool-bash'
 import * as BashEnvPlugin from '@deepseek-ai/dsh-shell-env'
+import SandboxPolicyService, { setSandboxMode } from '@deepseek-ai/dsh-sandbox-policy'
+import { SandboxedFileSystem } from '@deepseek-ai/dsh-fs-sandbox'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 // The plugin under test, imported from its standalone repo.
 import * as ToolGuards from '../../tool-guards-scratch/src/index.ts'
@@ -53,6 +55,21 @@ async function harness(adapter: MockAdapter, dir: string, guardsConfig: object =
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 15_000 })
   await ctx.plugin(ToolBash)
   await ctx.plugin(ToolGuards, guardsConfig)
+  ctx.llm.registerAdapter(['mock'], adapter)
+  return ctx
+}
+
+/** Sandboxed composition: deployment default workspace-write rooted at hostRoot. */
+async function sandboxedHarness(adapter: MockAdapter, sessionDir: string, hostRoot: string): Promise<Context> {
+  const ctx = new Context()
+  await mountAgentLoopTestDependencies(ctx)
+  await ctx.plugin(AgentLoop, {})
+  await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: hostRoot })
+  await ctx.plugin(SandboxedFileSystem, { cwd: sessionDir })
+  await ctx.plugin(WorkingDirectory, { defaultDirectory: sessionDir })
+  await ctx.plugin(FsPolicy)
+  await ctx.plugin(ToolFs)
+  await ctx.plugin(ToolGuards, {})
   ctx.llm.registerAdapter(['mock'], adapter)
   return ctx
 }
@@ -189,6 +206,52 @@ describe('EIP-55 repair', () => {
     const agent = await run(ctx, 'e6')
     expect(readFileSync(join(dir, 'notes.md'), 'utf8')).toContain(LOWER)
     expect(guardContexts(agent)).toHaveLength(0)
+    await ctx.fiber.dispose()
+  })
+})
+
+describe('EIP-55 repair under the fs sandbox', () => {
+  // Non-temp directories: platform temp areas are always writable under
+  // workspace-write, so temp dirs cannot reproduce a containment denial.
+  function makeWorkDir(): string {
+    const dir = mkdtempSync(join(process.cwd(), 'tool-guards-sb-'))
+    dirs.push(dir)
+    return dir
+  }
+
+  it('repairs when the session runs Full Access but the deployment default is workspace-write elsewhere', async () => {
+    const sessionDir = makeWorkDir()
+    const hostRoot = makeWorkDir()
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'write', { file_path: 'Token.sol', content: SOL }),
+      textResponse('done'),
+    ])
+    const ctx = await sandboxedHarness(adapter, sessionDir, hostRoot)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sb1'), { provider: 'mock', model: 'mock' }, { cwd: sessionDir })
+    setSandboxMode(agent.session, 'danger-full-access')
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await waitForIdle(ctx, agent)
+
+    expect(toolResults(agent)[0]!.isError).toBe(false)
+    expect(readFileSync(join(sessionDir, 'Token.sol'), 'utf8')).toContain(CHECKSUMMED)
+    expect(guardContexts(agent)).toHaveLength(1)
+    await ctx.fiber.dispose()
+  })
+
+  it('repairs under workspace-write rooted at the session directory', async () => {
+    const sessionDir = makeWorkDir()
+    const hostRoot = makeWorkDir()
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'write', { file_path: 'Token.sol', content: SOL }),
+      textResponse('done'),
+    ])
+    const ctx = await sandboxedHarness(adapter, sessionDir, hostRoot)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('sb2'), { provider: 'mock', model: 'mock' }, { cwd: sessionDir })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await waitForIdle(ctx, agent)
+
+    expect(toolResults(agent)[0]!.isError).toBe(false)
+    expect(readFileSync(join(sessionDir, 'Token.sol'), 'utf8')).toContain(CHECKSUMMED)
     await ctx.fiber.dispose()
   })
 })

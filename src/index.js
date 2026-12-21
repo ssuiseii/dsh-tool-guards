@@ -324,6 +324,27 @@ export function apply(ctx, config = {}) {
 
   // ---- EIP-55 repair (post-execute) ----------------------------------------
 
+  const SANDBOX_MODES = ['read-only', 'workspace-write', 'danger-full-access']
+
+  /**
+   * The sandbox policy the calling tool's own mutation ran under: the
+   * session's standing policy, with an approved escalation mode from
+   * the call arguments applied. Omitting the policy would make a
+   * confining backend fall back to the deployment default (mode and
+   * host workspace root), which denies repairs for sessions running
+   * wider — for example Full Access — or rooted elsewhere.
+   */
+  function resolveRepairPolicy(exec) {
+    const service = ctx.get('sandboxPolicy')
+    if (service === undefined) return undefined
+    const standing = service.resolve({ ...(exec.agent ? { session: exec.agent.session } : {}) })
+    const requested = stringField(exec.arguments, 'sandbox_permissions')
+    if (requested !== undefined && SANDBOX_MODES.indexOf(requested) > SANDBOX_MODES.indexOf(standing.mode)) {
+      return { ...standing, mode: requested }
+    }
+    return standing
+  }
+
   /**
    * Write corrected text back through the fs service with a version
    * guard, then record the new version as the calling execution's
@@ -331,12 +352,13 @@ export function apply(ctx, config = {}) {
    */
   async function writeBack(exec, path, correctedText) {
     const signal = exec.signal
+    const policy = resolveRepairPolicy(exec)
     const target = await ctx.fs.resolve(path, { signal })
     const info = await ctx.fs.stat(target, signal)
     const intent = info?.version !== undefined ? { kind: 'replaceIfVersion', version: info.version } : undefined
     let outcome
     try {
-      outcome = await ctx.fs.writeText(target, correctedText, intent, signal)
+      outcome = await ctx.fs.writeText(target, correctedText, intent, signal, policy)
     } catch (error) {
       if (error?.code !== 'FS_STALE_VERSION') throw error
       // The file moved under us: re-read, re-normalize what is there now.
@@ -345,7 +367,7 @@ export function apply(ctx, config = {}) {
       if (renormalized.fixes.length === 0) return
       const fresh = await ctx.fs.stat(target, signal)
       outcome = await ctx.fs.writeText(target, renormalized.text,
-        fresh?.version !== undefined ? { kind: 'replaceIfVersion', version: fresh.version } : undefined, signal)
+        fresh?.version !== undefined ? { kind: 'replaceIfVersion', version: fresh.version } : undefined, signal, policy)
     }
     ctx.emit('fs/observed', target, { kind: 'present', version: outcome.version }, exec)
   }

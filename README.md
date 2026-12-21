@@ -46,7 +46,7 @@ Defaults work out of the box. Override in the profile patch:
 ## Behavior notes
 
 - Repair changes casing only; the address value never changes. Address detection is bounded so a 32-byte hash is never clipped into a false address.
-- Repair writes go through the fs service with a version guard and record the new file version as the calling execution's observation, so later edits do not hit stale-version errors.
+- Repair writes go through the fs service with a version guard, under the same sandbox policy the calling tool's mutation ran with (the session's standing mode, including Full Access, plus any approved escalation), and record the new file version as the calling execution's observation, so later edits do not hit stale-version errors.
 - If a write ran on a non-local execution host, the plugin cannot rewrite that host's files; it reports the corrections for a follow-up edit instead.
 - `sleep N || cmd` is denied, never stripped: the remainder runs only when sleep fails, so stripping would change semantics. A sleep-only command runs as a no-op.
 - A command that fails after stripping is never retried automatically (non-idempotent commands must not run twice); the reminder tells the model to re-run with an explicit wait if one is genuinely needed.
@@ -55,7 +55,7 @@ Defaults work out of the box. Override in the profile patch:
 ## Verification
 
 - `node --test test/*.spec.mjs` — unit tests: Keccak-256 vectors, EIP-55 spec vectors (cross-checked against viem), address detection bounds, sleep parsing and classification, eval log parser.
-- Integration tests run against a real DSH 0.3.0-rc.2 composition (real agent loop, fs, bash, and jobs tools with a scripted model): repair + notify, silent repair, notified-vs-silent edit-from-memory divergence, deny mode, strip + escalation, `||` and large-sleep denial, job-wait conversion, polling-loop exemption, and a Loader composition test proving profile config drives behavior.
+- Integration tests run against a real DSH 0.3.0-rc.2 composition (real agent loop, fs, bash, and jobs tools with a scripted model): repair + notify, silent repair, notified-vs-silent edit-from-memory divergence, deny mode, repair under the fs sandbox (session Full Access and session-rooted workspace-write), strip + escalation, `||` and large-sleep denial, job-wait conversion, polling-loop exemption, and a Loader composition test proving profile config drives behavior.
 - Recurrence pilot with a simulated imitating model (six sequential bash steps): guard off 6/6 sleep-prefixed; strip 1/6 with no wasted steps; deny 1/7 with one wasted step. The simulation uses an explicit imitation policy; measure your real route with the live eval:
 
 ```bash
