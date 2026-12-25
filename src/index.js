@@ -148,19 +148,39 @@ export function apply(ctx, config = {}) {
         if (!eip55.bashHeuristic) return []
         const command = stringField(args, 'command')
         if (command === undefined || !writesCheckedFile(command)) return []
-        return findNonCanonicalAddresses(command)
+        // An address that only appears as a path segment (for example a
+        // recon artifact directory named by contract address) is a
+        // location, not file content being written.
+        return findNonCanonicalAddresses(command).filter(fix => {
+          let index = command.indexOf(fix.from)
+          while (index !== -1) {
+            const before = command[index - 1]
+            const after = command[index + fix.from.length]
+            if (before !== '/' && after !== '/') return true
+            index = command.indexOf(fix.from, index + 1)
+          }
+          return false
+        })
       }
       default:
         return []
     }
   }
 
-  /** Whether a bash command writes a checked-extension file (redirect, tee, in-place edit). */
+  /**
+   * Whether a bash command writes a checked-extension file: the write
+   * target itself (redirect destination, tee argument, sed -i file)
+   * must carry a checked extension. Merely mentioning a checked file
+   * while redirecting elsewhere — compiling `Token.sol 2>/dev/null`,
+   * piping to jq — is a read, not a write.
+   */
   function writesCheckedFile(command) {
     const exts = eip55.extensions.map(ext => ext.slice(1)).join('|')
-    const target = new RegExp(`\\.(?:${exts})\\b`, 'i')
-    if (!target.test(command)) return false
-    return /(>>?|\btee\b|\bsed\s+[^|;&]*-i|\bcat\s*>|<<)/.test(command)
+    const file = `[^\\s'";|&]*\\.(?:${exts})(?=['"\\s;|&]|$)`
+    return new RegExp(`>>?\\s*['"]?${file}`, 'i').test(command)
+      || new RegExp(`\\btee\\b[^|;&]*${file}`, 'i').test(command)
+      || new RegExp(`\\bsed\\b[^|;&]*\\s-i\\b[^|;&]*${file}`, 'i').test(command)
+      || new RegExp(`\\bsed\\b[^|;&]*${file}[^|;&]*\\s-i\\b`, 'i').test(command)
   }
 
   function eip55DenyReason(fixes) {

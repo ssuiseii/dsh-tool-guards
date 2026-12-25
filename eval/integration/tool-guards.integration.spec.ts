@@ -256,6 +256,67 @@ describe('EIP-55 repair under the fs sandbox', () => {
   })
 })
 
+describe('EIP-55 bash heuristic', () => {
+  const PATH_ADDRESS = '0x3494dfe19b721dac6c5c8d7470c8f89548177777'
+
+  it('allows a compile-style read mentioning a .sol path and an address directory', async () => {
+    const dir = makeDir()
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'bash', {
+        command: `echo layout artifacts/recon/src/bsc/${PATH_ADDRESS}/sources/LABUBUToken.sol 2>/dev/null | cat`,
+        description: 'Compile token and print storage layout',
+      }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter, dir)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('bh1'), { provider: 'mock', model: 'mock' })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await waitForIdle(ctx, agent)
+
+    expect(toolResults(agent)[0]!.isError).toBe(false)
+    await ctx.fiber.dispose()
+  })
+
+  it('still denies a heredoc write of a .sol file with a lowercase address', async () => {
+    const dir = makeDir()
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'bash', {
+        command: `cat > Token.sol <<'EOF'\naddress a = ${LOWER};\nEOF`,
+        description: 'Write token file',
+      }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter, dir)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('bh2'), { provider: 'mock', model: 'mock' })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await waitForIdle(ctx, agent)
+
+    expect(toolResults(agent)[0]!.isError).toBe(true)
+    expect(JSON.stringify(toolResults(agent)[0])).toContain(CHECKSUMMED)
+    expect(existsSync(join(dir, 'Token.sol'))).toBe(false)
+    await ctx.fiber.dispose()
+  })
+
+  it('allows writing a .sol file under an address-named directory', async () => {
+    const dir = makeDir()
+    const adapter = new MockAdapter([
+      toolCallResponse('c1', 'bash', {
+        command: `mkdir -p artifacts/${PATH_ADDRESS} && cat > artifacts/${PATH_ADDRESS}/Token.sol <<'EOF'\ncontract T {}\nEOF`,
+        description: 'Write token file',
+      }),
+      textResponse('done'),
+    ])
+    const ctx = await harness(adapter, dir)
+    const agent = await ctx.agentLoop.create(brandString<SessionId>('bh3'), { provider: 'mock', model: 'mock' })
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await waitForIdle(ctx, agent)
+
+    expect(toolResults(agent)[0]!.isError).toBe(false)
+    expect(existsSync(join(dir, 'artifacts', PATH_ADDRESS, 'Token.sol'))).toBe(true)
+    await ctx.fiber.dispose()
+  })
+})
+
 describe('sleep strip and escalation', () => {
   it('strips the first two sleeps with reminders, denies the third', async () => {
     const dir = makeDir()
